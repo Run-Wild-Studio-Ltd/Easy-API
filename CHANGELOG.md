@@ -1,6 +1,10 @@
 # Release Notes for Easy API
 
 
+## 6.2.10 - 2026-12-02
+
+-Automatic queue draining without a dedicated listener: Easy API now re-seeds the self-rescheduling `JobQueueHelper` job if it is missing from the queue table (e.g. after the queue was cleared), and injects Craft's own `queue/run` ping into HTML responses whenever jobs are due — not just when a job was pushed mid-request. Previously a delayed scheduler job could sit indefinitely on low-traffic sites because nothing triggered a queue run at its scheduled time.
+
 ## 6.2.9 - 2026-11-26
 
 -When an API has a `postImportHandler` configured, the handler now owns the import exclusively: Easy API invokes it with the fetched data as before, but hands Feed Me an empty payload so no elements are created through the field mapping. Previously both ran, so feeds with handlers (e.g. user/contact imports) produced duplicate elements — Feed Me created elements from the mapping while the handler created its own. If the handler is missing/not callable, Feed Me import proceeds unchanged as a fallback.

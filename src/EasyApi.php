@@ -103,6 +103,102 @@ class EasyApi extends \craft\base\Plugin
         $this->_registerVariables();
         $this->_registerFeedMeEvents();
         $this->_registerFeedMeDefaults();
+        $this->_registerQueueAutodrain();
+    }
+
+    /**
+     * Keeps the Craft queue draining without a dedicated listener:
+     *
+     * - Re-seeds the self-rescheduling JobQueueHelper if it is missing
+     *   (e.g. after the queue table was cleared), so the scheduled Easy
+     *   API run survives queue wipes.
+     * - Injects Craft's own queue/run ping into HTML responses whenever
+     *   jobs are due. Craft only does this when a job is pushed mid-
+     *   request, so delayed jobs (like the nightly scheduler) otherwise
+     *   sit until unrelated activity happens to push something.
+     */
+    private function _registerQueueAutodrain(): void
+    {
+        if (Craft::$app->getRequest()->getIsConsoleRequest()) {
+            return;
+        }
+
+        $this->_ensureJobQueueHelper();
+
+        static $attached = false;
+        if ($attached) {
+            return;
+        }
+        $attached = true;
+
+        Craft::$app->getResponse()->on(
+            \craft\web\Response::EVENT_AFTER_PREPARE,
+            function () {
+                if (!self::_hasDueQueueJobs()) {
+                    return;
+                }
+
+                Craft::$app->getQueue()->handleResponse();
+            }
+        );
+    }
+
+    /**
+     * Push a JobQueueHelper if the queue table has no live one. Its
+     * execute() reschedules itself to the next scheduled run, so a
+     * fresh instance simply picks up where the schedule left off.
+     */
+    private function _ensureJobQueueHelper(): void
+    {
+        $cache = Craft::$app->getCache();
+        if ($cache->get('easyapi-scheduler-checked')) {
+            return;
+        }
+
+        $queue = Craft::$app->getQueue();
+        $table = $queue->tableName;
+
+        $exists = Craft::$app->getDb()->createCommand(
+            "SELECT [[id]] FROM $table WHERE [[fail]] = 0 AND [[timeUpdated]] IS NULL AND [[job]] LIKE :job LIMIT 1",
+            [':job' => '%JobQueueHelper%']
+        )->queryScalar();
+
+        // Only mark checked after a successful lookup so a failure
+        // doesn't suppress re-seeding for the whole cache window
+        $cache->set('easyapi-scheduler-checked', 1, 300);
+
+        if (!$exists) {
+            Craft::$app->getQueue()->push(new \runwildstudio\easyapi\helpers\JobQueueHelper([
+                'description' => 'Easy API background process',
+            ]));
+            Craft::info('Easy API: JobQueueHelper missing from queue; re-seeded scheduler job.', __METHOD__);
+        }
+    }
+
+    /**
+     * Whether the queue has jobs that are due to run now (same condition
+     * the queue worker uses when reserving). Result is briefly cached so
+     * page views don't each pay for the query.
+     */
+    private static function _hasDueQueueJobs(): bool
+    {
+        $cache = Craft::$app->getCache();
+        $cached = $cache->get('easyapi-has-due-jobs');
+        if ($cached !== false) {
+            return (bool)$cached;
+        }
+
+        $queue = Craft::$app->getQueue();
+        $table = $queue->tableName;
+
+        $due = (bool)Craft::$app->getDb()->createCommand(
+            "SELECT [[id]] FROM $table WHERE [[fail]] = 0 AND [[timeUpdated]] IS NULL AND [[timePushed]] + [[delay]] <= :time LIMIT 1",
+            [':time' => time()]
+        )->queryScalar();
+
+        $cache->set('easyapi-has-due-jobs', $due ? 1 : 0, $due ? 15 : 60);
+
+        return $due;
     }
 
     /**
