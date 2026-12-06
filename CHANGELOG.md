@@ -1,6 +1,12 @@
 # Release Notes for Easy API
 
 
+## 6.2.11 - 2026-12-07
+
+-Fixed queued runs of APIs that use a `postImportHandler`: `JobQueueHelper` now applies the same field-mapping check as the web/console controllers, so APIs whose linked Feed Me feed has no field mapping (e.g. dynamic prices, related products, order updates) take the direct handler path instead of pushing a `FeedImport` job that fails with "Field mapping not setup."
+
+-Hardened the scheduler job: each API in the queue run is now wrapped in its own try/catch so one failing API no longer aborts the rest, and the self-rescheduling `JobQueueHelper` is pushed in a `finally` block so the nightly schedule survives exceptions instead of dying mid-run and sitting as a failed queue task.
+
 ## 6.2.10 - 2026-12-02
 
 -Automatic queue draining without a dedicated listener: Easy API now re-seeds the self-rescheduling `JobQueueHelper` job if it is missing from the queue table (e.g. after the queue was cleared), and injects Craft's own `queue/run` ping into HTML responses whenever jobs are due — not just when a job was pushed mid-request. Previously a delayed scheduler job could sit indefinitely on low-traffic sites because nothing triggered a queue run at its scheduled time.

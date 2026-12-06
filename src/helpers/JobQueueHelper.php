@@ -34,33 +34,42 @@ class JobQueueHelper extends BaseJob
         }
 
         $processedElementIds = [];
-        foreach ($apis->getApis('queueOrder') as $api) {
-            if ($api->queueRequest) {
-                $feedService = new FeedService();
-                $feed = $feedService->getFeedById($api->feedId);
 
-                if ($this->_shouldRunFeedImport($api, $feed)) {
-                    EasyApi::getInstance()->module->queue->push(new FeedImport([
-                        'feed' => $feed,
-                        'limit' => null,
-                        'offset' => null,
-                        'processedElementIds' => $processedElementIds
-                    ]));
-                } else {
-                    $this->_handleApiDirectImport($api, $api->apiUrl);
+        try {
+            foreach ($apis->getApis('queueOrder') as $api) {
+                if (!$api->queueRequest) {
+                    continue;
+                }
+
+                try {
+                    $feedService = new FeedService();
+                    $feed = $feedService->getFeedById($api->feedId);
+
+                    if ($this->_shouldRunFeedImport($api, $feed)) {
+                        EasyApi::getInstance()->module->queue->push(new FeedImport([
+                            'feed' => $feed,
+                            'limit' => null,
+                            'offset' => null,
+                            'processedElementIds' => $processedElementIds
+                        ]));
+                    } else {
+                        $this->_handleApiDirectImport($api, $api->apiUrl);
+                    }
+                } catch (\Throwable $e) {
+                    Craft::error('EasyApi queue: API #' . $api->id . ' failed: ' . $e->getMessage(), __METHOD__);
                 }
             }
+        } finally {
+            if ($todayRun !== null) {
+                Craft::$app->getCache()->set('easyapi-jobqueue-lastrun', time(), 172800);
+            }
+
+            $delayInSeconds = $todayRun !== null
+                ? $this->_secondsUntilNextRun($todayRun)
+                : $settings->jobQueueInterval * 60;
+
+            $this->_reschedule($queue, $delayInSeconds);
         }
-
-        if ($todayRun !== null) {
-            Craft::$app->getCache()->set('easyapi-jobqueue-lastrun', time(), 172800);
-        }
-
-        $delayInSeconds = $todayRun !== null
-            ? $this->_secondsUntilNextRun($todayRun)
-            : $settings->jobQueueInterval * 60;
-
-        $this->_reschedule($queue, $delayInSeconds);
     }
 
     /**
@@ -101,6 +110,13 @@ class JobQueueHelper extends BaseJob
     private function _shouldRunFeedImport($api, FeedModel $feed): bool
     {
         if (!$feed || !$feed->getElement()) {
+            return false;
+        }
+
+        // Apis that do all their work in a postImportHandler have no feed field
+        // mapping - a FeedImport job would just fail with "Field mapping not
+        // setup." after fetching, so they take the direct path instead
+        if (empty($feed->fieldMapping)) {
             return false;
         }
 
