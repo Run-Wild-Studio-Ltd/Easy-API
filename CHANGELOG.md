@@ -1,6 +1,12 @@
 # Release Notes for Easy API
 
 
+## 6.2.12 - 2026-12-07
+
+- Added grouped Easy API logs for direct imports: fetch results and record counts, handler execution and failures, canonical element creates/updates, and an end-of-run tally. Craft's automatic drafts and revisions are excluded from the tally.
+- Feed Me-backed imports now record brief start, finish, and failure messages in Easy API with a pointer to Feed Me's detailed item logs.
+- Direct CLI and scheduled imports now surface fetch/handler failures instead of treating them as successful runs.
+
 ## 6.2.11 - 2026-12-07
 
 -Fixed queued runs of APIs that use a `postImportHandler`: `JobQueueHelper` now applies the same field-mapping check as the web/console controllers, so APIs whose linked Feed Me feed has no field mapping (e.g. dynamic prices, related products, order updates) take the direct handler path instead of pushing a `FeedImport` job that fails with "Field mapping not setup."

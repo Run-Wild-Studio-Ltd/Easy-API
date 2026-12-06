@@ -35,6 +35,7 @@ use runwildstudio\easyapi\web\twig\Extension;
 use runwildstudio\easyapi\web\twig\variables\EasyApiVariable;
 use yii\base\Event;
 use yii\di\Instance;
+use yii\queue\ExecEvent;
 use yii\queue\Queue;
 
 /**
@@ -322,6 +323,39 @@ class EasyApi extends \craft\base\Plugin
         Event::on(DataTypes::class, DataTypes::EVENT_BEFORE_FETCH_FEED, function(FeedDataEvent $event) {
             // This will set the feed's data
             $this->feedme->getDataForFeedMe($event);
+        });
+
+        Event::on(DataTypes::class, DataTypes::EVENT_AFTER_PARSE_FEED, function(FeedDataEvent $event) {
+            $api = $this->apis->getApiByFeedId($event->feedId);
+            if ($api && is_array($event->response) && empty($event->response['success'])) {
+                $error = $event->response['error'] ?? 'unknown error';
+                $message = $error instanceof \Throwable ? $error->getMessage() : (is_scalar($error) ? (string)$error : 'unknown error');
+                self::error("{$api->name}: Feed Me fetch failed: {$message}; see Feed Me logs for details.");
+            }
+        });
+
+        Event::on(FeedMeProcess::class, FeedMeProcess::EVENT_BEFORE_PROCESS_FEED, function(FeedProcessEvent $event) {
+            $api = $this->apis->getApiByFeedId($event->feed->id);
+            if ($api) {
+                self::info("{$api->name}: Starting Feed Me import (feed #{$event->feed->id}); see Feed Me logs for item details.");
+            }
+        });
+
+        Event::on(FeedMeProcess::class, FeedMeProcess::EVENT_AFTER_PROCESS_FEED, function(FeedProcessEvent $event) {
+            $api = $this->apis->getApiByFeedId($event->feed->id);
+            if ($api) {
+                self::info("{$api->name}: Feed Me import finished; see Feed Me logs for item details.");
+            }
+        });
+
+        Event::on(Queue::class, Queue::EVENT_AFTER_ERROR, function(ExecEvent $event) {
+            if (!$event->job instanceof FeedImport) {
+                return;
+            }
+            $api = $this->apis->getApiByFeedId($event->job->feed->id);
+            if ($api) {
+                self::error("{$api->name}: Feed Me import failed: " . ($event->error?->getMessage() ?? 'unknown error') . '; see Feed Me logs for item details.');
+            }
         });
 
         // Throttle element processing - sleep after each element save so

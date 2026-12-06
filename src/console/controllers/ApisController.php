@@ -6,7 +6,7 @@ use Craft;
 use craft\feedme\Plugin as FeedMePlugin;
 use craft\feedme\services\Feeds as FeedService;
 use runwildstudio\easyapi\EasyApi;
-use runwildstudio\easyapi\services\EasyApiDataTypes;
+use runwildstudio\easyapi\services\ImportLog;
 use craft\helpers\Console;
 use yii\console\Controller;
 use yii\console\ExitCode;
@@ -133,33 +133,32 @@ class ApisController extends Controller
                     $feed->feedUrl = $url;
                 }
 
-                $response = FeedMePlugin::$plugin->data->getFeedData($feed);
+                $key = bin2hex(random_bytes(10));
+                EasyApi::info("{$api->name}: Starting Feed Me-backed fetch; see Feed Me logs for import details.", [], ['key' => $key]);
+                try {
+                    $response = FeedMePlugin::$plugin->data->getFeedData($feed);
+                } catch (\Throwable $e) {
+                    EasyApi::error("{$api->name}: Feed Me-backed fetch failed: " . $e->getMessage(), [], ['key' => $key]);
+                    throw $e;
+                }
 
                 if (empty($response['success'])) {
                     $this->stderr('Feed fetch failed: ' . ($response['error'] ?? 'unknown error') . PHP_EOL, Console::FG_RED);
                     return ExitCode::UNAVAILABLE;
                 }
 
+                EasyApi::info("{$api->name}: Feed Me-backed fetch finished; see Feed Me logs for import details.", [], ['key' => $key]);
                 $this->stdout('Import complete.' . PHP_EOL, Console::FG_GREEN);
                 return ExitCode::OK;
             }
         }
 
-        // No feed - fetch the raw URL and run the post-import handler directly
-        $responseData = EasyApiDataTypes::getRawData($url, $api->id);
-
-        if (!empty($api->postImportHandler)) {
-            [$moduleKey, $method] = explode('.', $api->postImportHandler);
-            $module = Craft::$app->getModule($moduleKey);
-            if ($module && method_exists($module, $method)) {
-                $module->$method($responseData['data'] ?? null, $url, $api->id);
-            } else {
-                $this->stderr("Handler not callable: {$api->postImportHandler}" . PHP_EOL, Console::FG_RED);
-            }
-        } else {
-            $this->stdout('No postImportHandler configured; data fetched only.' . PHP_EOL, Console::FG_YELLOW);
+        if (!ImportLog::direct($api, $url)) {
+            $this->stderr('Direct import failed; see EasyAPI logs.' . PHP_EOL, Console::FG_RED);
+            return ExitCode::UNAVAILABLE;
         }
 
+        $this->stdout('Direct import complete; see EasyAPI logs.' . PHP_EOL, Console::FG_GREEN);
         return ExitCode::OK;
     }
 
