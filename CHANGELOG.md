@@ -1,6 +1,12 @@
 # Release Notes for Easy API
 
 
+## 6.2.13 - 2026-12-07
+
+- Fixed handler-only parent imports (such as dynamic prices) sending the literal `{{ Id }}` placeholder to the API during scheduled runs. Direct imports now fetch each configured parent, substitute its identifier, and log per-parent fetch/handler outcomes and an aggregate tally.
+- Shared parent selection between direct imports and Feed Me-backed imports, and routed unmapped CLI feeds through the detailed direct-import path.
+- Scheduled direct imports now run as separate queue jobs with a four-hour default TTR (overridable via `queueTtr`), so hundreds of parent requests cannot outlive the scheduler's short queue reservation.
+
 ## 6.2.12 - 2026-12-07
 
 - Added grouped Easy API logs for direct imports: fetch results and record counts, handler execution and failures, canonical element creates/updates, and an end-of-run tally. Craft's automatic drafts and revisions are excluded from the tally.

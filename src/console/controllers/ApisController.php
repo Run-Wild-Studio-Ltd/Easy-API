@@ -122,13 +122,13 @@ class ApisController extends Controller
 
         $url = $this->url ?: $api->apiUrl;
 
-        // If the api is backed by a Feed Me feed, run the fetch through Feed Me so
-        // the EVENT_BEFORE_FETCH_FEED handler applies the full EasyApi pipeline
-        // (parent-element loop, per-parent postImportHandler, pagination).
+        // Handler-only feeds have no field mapping, so run them through EasyAPI
+        // rather than using Feed Me merely as a transport for parent requests.
         if ($api->feedId && FeedMePlugin::$plugin !== null) {
             $feed = (new FeedService())->getFeedById($api->feedId);
 
-            if ($feed) {
+            if ($feed && $feed->getElement() && !empty($feed->fieldMapping)
+                && (!$api->parentElementType || FeedMePlugin::$plugin->elements->getRegisteredElement($api->parentElementType) !== null)) {
                 if ($this->url) {
                     $feed->feedUrl = $url;
                 }

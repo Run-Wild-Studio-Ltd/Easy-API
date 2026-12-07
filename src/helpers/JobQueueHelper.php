@@ -8,7 +8,6 @@ use craft\feedme\models\FeedModel;
 use craft\feedme\services\Feeds as FeedService;
 use craft\queue\BaseJob;
 use runwildstudio\easyapi\EasyApi;
-use runwildstudio\easyapi\services\ImportLog;
 
 class JobQueueHelper extends BaseJob
 {
@@ -45,7 +44,10 @@ class JobQueueHelper extends BaseJob
                     if ($this->_shouldRunFeedImport($api, $feed)) {
                         EasyApi::getInstance()->pushFeedImport($feed, $processedElementIds);
                     } else {
-                        ImportLog::direct($api);
+                        Craft::$app->getQueue()->priority(10)->push(new DirectImportJob([
+                            'apiId' => $api->id,
+                            'description' => "Easy API direct import: {$api->name}",
+                        ]));
                     }
                 } catch (\Throwable $e) {
                     Craft::error('EasyApi queue: API #' . $api->id . ' failed: ' . $e->getMessage(), __METHOD__);
